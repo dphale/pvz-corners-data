@@ -81,6 +81,10 @@
     "../../boundaries/la-county-cities.geojson",
     window.location.href,
   );
+  const unincorporatedBoundariesUrl = new URL(
+    "../../boundaries/la-county-unincorporated.geojson",
+    window.location.href,
+  );
   const schoolBoundariesUrl = new URL(
     "../../boundaries/la-county-school-districts.geojson",
     window.location.href,
@@ -98,6 +102,7 @@
     ageGroups: [],
     mode: "all",
     geography: "district",
+    streetWords: "",
     severity: "",
     map: null,
     allDistrictsLayer: null,
@@ -158,6 +163,7 @@
     tableMeasure: "totals",
     shownCities: [],
     cityPlaces: new Set(),
+    unincorporatedPlaces: new Set(),
   };
 
   function placeList(document) {
@@ -198,6 +204,7 @@
   const choropleth = window.CornersChoropleth;
   const placeSelection = window.CornersPlaceSelection;
   const cornerCount = window.CornerCount;
+  const streetWords = window.StreetWords;
 
   function maxRate(document) {
     if (!document.district_rates) {
@@ -360,7 +367,53 @@
     return zoneFor(schoolRadiusModeKey());
   }
 
+  function streetWordsActive() {
+    return state.streetWords.trim() !== "";
+  }
+
+  function pointMatchesStreetWords(point) {
+    if (!streetWordsActive()) {
+      return true;
+    }
+    return streetWords.matches(point?.primary_rd || "", state.streetWords);
+  }
+
+  function streetWordPlaceYear(place, heading) {
+    let total = 0;
+    for (const [key, point] of state.cornerPointsByName) {
+      if (!modesToShow().includes(state.cornerModeByName.get(key))) {
+        continue;
+      }
+      if (point.district !== place && point.city !== place) {
+        continue;
+      }
+      if (!pointMatchesStreetWords(point)) {
+        continue;
+      }
+      total += cornerCount.displayedCornerCount(point, {
+        ageGroups: state.ageGroups,
+        severity: state.severity,
+        years: [heading],
+      });
+    }
+    return total;
+  }
+
+  function applyStreetWords(value) {
+    state.streetWords = String(value || "").trim();
+    const input = documentElement("street-word-input");
+    if (input.value.trim() !== state.streetWords) {
+      input.value = state.streetWords;
+    }
+    renderSidebar();
+    refreshChoropleth();
+    refreshCornerVisibility();
+  }
+
   function placeYearCount(document, place, heading) {
+    if (streetWordsActive()) {
+      return streetWordPlaceYear(place, heading);
+    }
     if (
       state.schools &&
       state.schoolRadiusDocument &&
@@ -513,9 +566,13 @@
 
   const DISTRICT_FILL = "#8ec8ff";
   const CITY_FILL = "#ffe56a";
+  const UNINCORPORATED_FILL = "#9fd4ae";
   const PLACE_FILL_OPACITY = 0.4;
 
   function placeFillColor(place) {
+    if (state.unincorporatedPlaces.has(place)) {
+      return UNINCORPORATED_FILL;
+    }
     return state.cityPlaces.has(place) ? CITY_FILL : DISTRICT_FILL;
   }
 
@@ -901,7 +958,7 @@
   }
 
   function cornerKey(mode, point) {
-    return `${mode}::${point.district || ""}::${point.city || ""}::${point.corner}`;
+    return `${mode}::${point.district || ""}::${point.city || ""}::${point.corner}::${point.primary_rd || ""}`;
   }
 
   function sumSelectedYears(yearMap) {
@@ -1023,6 +1080,9 @@
   }
 
   function cornerMatchesGeography(point) {
+    if (!pointMatchesStreetWords(point)) {
+      return false;
+    }
     if (state.mode === "bicyclist" && state.geography === "street") {
       const street = state.streetDocument?.street;
       if (!street) {
@@ -1163,7 +1223,9 @@
   function applyPlaces(places) {
     const requested = places.filter(Boolean);
     const cityAdds = requested.filter(
-      (place) => state.cityPlaces.has(place) && !state.shownCities.includes(place),
+      (place) =>
+        (state.cityPlaces.has(place) || state.unincorporatedPlaces.has(place)) &&
+        !state.shownCities.includes(place),
     );
     if (cityAdds.length) {
       state.shownCities = [...new Set([...state.shownCities, ...cityAdds])].sort();
@@ -1256,18 +1318,10 @@
   }
 
   function syncGeographyControls() {
-    const geographyField = documentElement("geography-field");
-    const streetSearch = documentElement("street-search");
-    const bicyclist = state.mode === "bicyclist";
-    geographyField.hidden = !bicyclist;
-    if (!bicyclist) {
-      state.geography = "district";
-      syncSegment("geography-select", "district");
-      streetSearch.hidden = true;
-      return;
-    }
-    syncSegment("geography-select", state.geography);
-    streetSearch.hidden = state.geography !== "street";
+    state.geography = "district";
+    documentElement("geography-field").hidden = true;
+    documentElement("street-search").hidden = true;
+    syncSegment("geography-select", "district");
   }
 
   function clearStreetResult() {
@@ -2835,6 +2889,12 @@
     state.streetIndex = await fetchJson(streetIndexUrl, { optional: true }).catch(() => null);
     fillStreetSuggestions();
 
+    documentElement("street-word-input").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        applyStreetWords(event.currentTarget.value);
+      }
+    });
     documentElement("street-search").addEventListener("submit", (event) => {
       event.preventDefault();
       searchStreetFromInput();
@@ -2887,7 +2947,12 @@
         style: (feature) => districtPathStyle(placeForFeature(feature)),
         onEachFeature: (feature, featureLayer) => {
           const place = placeForFeature(feature);
-          state.layersByDistrict.set(place, featureLayer);
+          let group = state.layersByDistrict.get(place);
+          if (!group) {
+            group = L.featureGroup();
+            state.layersByDistrict.set(place, group);
+          }
+          group.addLayer(featureLayer);
           featureLayer.on("click", () => selectDistrict(place));
           featureLayer.bindTooltip(place);
         },
@@ -2913,6 +2978,23 @@
     ).addTo(map);
     state.cityLayer = cityLayer;
     cityLayer.bringToFront();
+
+    const unincorporatedResponse = await fetch(unincorporatedBoundariesUrl);
+    if (unincorporatedResponse.ok) {
+      const unincorporatedGeojson = await unincorporatedResponse.json();
+      state.unincorporatedPlaces = new Set(
+        (unincorporatedGeojson.features || []).map((feature) =>
+          String(feature.properties.name),
+        ),
+      );
+      const unincorporatedLayer = addBoundaryLayer(
+        unincorporatedGeojson,
+        (feature) => String(feature.properties.name),
+      ).addTo(map);
+      state.unincorporatedLayer = unincorporatedLayer;
+      unincorporatedLayer.bringToFront();
+    }
+
     syncCitySuggestions();
     fitAllDistricts();
     await loadCornerPoints();
@@ -2958,6 +3040,34 @@
       state.view = "school district";
     }
 
+    function placeLayerStyles(place) {
+      const group = state.layersByDistrict.get(place);
+      if (!group) {
+        return [];
+      }
+      const styles = [];
+      const collect = (layer) => {
+        if (
+          typeof layer.eachLayer === "function" &&
+          typeof layer.getLatLngs !== "function"
+        ) {
+          layer.eachLayer(collect);
+          return;
+        }
+        if (layer.options == null) {
+          return;
+        }
+        styles.push({
+          fillColor: layer.options.fillColor,
+          fillOpacity: layer.options.fillOpacity,
+          color: layer.options.color,
+          weight: layer.options.weight,
+        });
+      };
+      collect(group);
+      return styles;
+    }
+
     window.__cornersMap = {
       selectDistrict,
       setBicyclistDocument,
@@ -2977,7 +3087,7 @@
         if (!placeLayer) {
           throw new Error(`missing place ${place}`);
         }
-        placeLayer.fire("click");
+        selectDistrict(place);
       },
       clearSelection,
       setRateMode,
@@ -2987,17 +3097,10 @@
       getAgeGroups: () => [...state.ageGroups],
       measureForDistrict,
       fillBandForDistrict,
+      placeLayerStyles,
       districtPathStyle: (place) => {
-        const districtLayer = state.layersByDistrict.get(place);
-        if (!districtLayer) {
-          return null;
-        }
-        return {
-          fillColor: districtLayer.options.fillColor,
-          fillOpacity: districtLayer.options.fillOpacity,
-          color: districtLayer.options.color,
-          weight: districtLayer.options.weight,
-        };
+        const styles = placeLayerStyles(place);
+        return styles.length ? styles[0] : null;
       },
       fitAllDistricts,
       fitDistrict,
@@ -3005,6 +3108,7 @@
       getPlaces: () => [...state.places],
       getShownCities: () => [...state.shownCities],
       hasCornerPoints: () => state.cornerMarkers.size > 0,
+      streetWords: () => state.streetWords,
       paintedCrosswalkCount: () => {
         if (!state.paintedLayer || !state.map?.hasLayer(state.paintedLayer)) {
           return 0;
@@ -3350,6 +3454,85 @@
       },
       document,
     };
+
+    async function applyBriefingQuery() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("briefing") !== "1") {
+        return;
+      }
+      const population = params.get("population");
+      if (population === "pedestrian" || population === "bicyclist" || population === "all") {
+        setMode(population);
+      } else if (population === "both") {
+        setMode("all");
+      }
+      if (params.get("view") === "school-district") {
+        await showSchoolDistricts();
+      }
+      if (params.get("view") === "street") {
+        setMode("bicyclist");
+        setGeography("street");
+      }
+      const place = params.get("place");
+      if (place) {
+        selectDistrict(place);
+      }
+      const years = params.get("years");
+      if (years) {
+        setYears(
+          years
+            .split(",")
+            .filter(Boolean)
+            .map((year) => (year === "2025" || year === "2026" ? `${year}P` : year)),
+        );
+      }
+      const severity = params.get("severity");
+      if (severity === "killed" || severity === "serious") {
+        setSeverity(severity);
+      }
+      if (params.get("rates") === "1") {
+        const cities = (params.get("cities") || "").split(",").filter(Boolean);
+        if (cities.length) {
+          setShownCities(cities);
+        }
+        if (place) {
+          selectDistrict(place);
+        }
+        setRateMode(true);
+      }
+      if (params.get("pvz") === "1") {
+        setPaintedCrosswalks(true);
+      }
+      if (params.get("schools") === "1" && state.schoolsEnabled) {
+        state.schools = true;
+        syncSafetyImprovements();
+        refreshSchoolRadius();
+      }
+      if (params.get("parks") === "1" && state.parksEnabled) {
+        state.parks = true;
+        syncSafetyImprovements();
+        refreshParkRadius();
+      }
+      const school = params.get("school");
+      if (school) {
+        focusSchool(school, "");
+      }
+      const park = params.get("park");
+      if (park) {
+        focusPark(park, "");
+      }
+      const street = params.get("street");
+      const city = params.get("city");
+      if (street && city) {
+        await searchStreet(street, city);
+      }
+      if (params.get("placeView") === "1") {
+        fitAllDistricts();
+      }
+    }
+
+    await applyBriefingQuery();
+    window.__cornersBriefingReady = true;
   }
 
   main().catch((err) => {

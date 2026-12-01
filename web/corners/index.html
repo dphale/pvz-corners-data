@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Los Angeles County Pedestrian and Bicycle Safety Data</title>
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="style.css?v=pvz-palette-2">
+  <link rel="stylesheet" href="style.css?v=place-row-spacing-1">
 </head>
 <body>
   <div class="layout">
     <aside class="sidebar">
       <header class="page-header">
         <h1>Los Angeles County Pedestrian and Bicycle Safety Data</h1>
-        <p class="page-subtitle">Pedestrian and Bicycle Fatalities and Serious Injuries (FSI) 2015-2026P - select cities</p>
+        <p class="page-subtitle">Pedestrian and Bicycle Fatalities and Serious Injuries (FSI) 2015-2026P - Los Angeles County</p>
         <div class="filters">
           <label class="mode-toggle" id="rate-mode-label" data-testid="rate-mode-label" hidden>
             <input type="checkbox" id="rate-mode">
@@ -61,6 +61,17 @@
               </div>
             </div>
           </div>
+          <div class="filter-field" id="street-word-field" data-testid="street-word-field">
+            <span class="filter-label" id="street-word-label" data-testid="street-word-label">Street selector</span>
+            <input
+              id="street-word-input"
+              class="street-word-input"
+              data-testid="street-word-input"
+              type="text"
+              autocomplete="off"
+              aria-labelledby="street-word-label"
+            >
+          </div>
           <div class="filter-field" id="painted-crosswalk-field">
             <span class="filter-label" id="painted-crosswalk-label">Map safety zones</span>
             <div class="segmented" id="painted-crosswalk-select" data-testid="painted-crosswalk-select" role="group" aria-labelledby="painted-crosswalk-label" style="display: inline-flex; width: max-content; max-width: 100%; align-self: flex-start">
@@ -91,7 +102,6 @@
               >
             </label>
             <datalist id="street-suggestions" data-testid="street-suggestions"></datalist>
-            <button type="submit" data-testid="street-search-submit">Search street</button>
           </form>
         </div>
       </header>
@@ -116,7 +126,7 @@
               <div class="place-group-rule" aria-hidden="true"></div>
               <div class="place-group-controls">
                 <button type="button" id="select-all-districts" class="place-action">Select all</button>
-                <button type="button" id="unselect-all-districts" class="place-action" disabled>Unselect all</button>
+                <button type="button" id="unselect-all-districts" class="place-action" aria-label="Unselect all" disabled>Clear</button>
               </div>
             </div>
             <div class="place-group" id="county-of-la-group">
@@ -137,7 +147,7 @@
                   <button type="submit" class="place-action" data-testid="city-row-submit">Add city</button>
                 </form>
                 <button type="button" id="add-all-cities" class="place-action" data-testid="add-all-cities">Add all</button>
-                <button type="button" id="show-all-districts" class="place-action" data-testid="clear-all-cities" disabled>Clear all</button>
+                <button type="button" id="show-all-districts" class="place-action" data-testid="clear-all-cities" aria-label="Clear all" disabled>Clear</button>
               </div>
             </div>
             <button type="button" id="reset-selection" class="place-action" data-testid="reset-selection">Reset</button>
@@ -161,7 +171,7 @@
               target="_blank"
               rel="noopener noreferrer"
             >TIMS/SWITRS data</a>
-            — 2015–2024 are final TIMS/SWITRS data. 2025 and 2026 are provisional and can change (TIMS, 28 September 2026).
+            — 2015–2024 are final TIMS/SWITRS data. 2025P and 2026P - "P" means this data are provisional and can change (TIMS, 28 September 2026).
           </li>
           <li data-source="LA City Council map">
             <a
@@ -250,6 +260,7 @@
   <script src="choropleth.js"></script>
   <script src="place_selection.js?v=place-row-actions-4"></script>
   <script src="corner_count.js"></script>
+  <script src="street_words.js"></script>
   <script src="school_list.js?v=cd-label-1"></script>
   <script src="park_list.js?v=park-cd-label-1"></script>
   <script src="source_lines.js?v=source-flags-1"></script>
